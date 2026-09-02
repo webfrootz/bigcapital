@@ -1,0 +1,104 @@
+.bank-connections-dialog {
+  width: 640px;
+  max-width: calc(100vw - 32px);
+  .bp4-dialog-body {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  p,
+  h3,
+  h4 {
+    margin: 0;
+  }
+  .bank-provider-options {
+    display: grid;
+    gap: 12px;
+  }
+  .bank-provider-option {
+    padding: 20px;
+    border: 1px solid #d8dde3;
+    border-radius: 6px;
+    background: #fff;
+    text-align: left;
+    cursor: pointer;
+    color: #263746;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    strong {
+      font-size: 18px;
+    }
+    span {
+      color: #5c6873;
+      line-height: 1.5;
+    }
+    &:hover,
+    &:focus-visible {
+      border-color: #2c72a5;
+      background: #f4f9fc;
+    }
+    &:disabled {
+      opacity: 0.6;
+      cursor: wait;
+    }
+  }
+  .simplefin-heading,
+  .simplefin-account-title,
+  .simplefin-actions {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .simplefin-heading h3 {
+    font-size: 20px;
+  }
+  .simplefin-status {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    padding: 16px;
+    background: #edf1f5;
+    border-radius: 4px;
+  }
+  .simplefin-status div {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .simplefin-status span,
+  .simplefin-caption {
+    color: #5c6873;
+    font-size: 12px;
+    line-height: 1.6;
+  }
+  .simplefin-account {
+    border: 1px solid #d8dde3;
+    border-radius: 4px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .simplefin-account-title {
+    justify-content: space-between;
+  }
+  .simplefin-account-title span {
+    color: #5c6873;
+  }
+  .simplefin-import-start {
+    display: flex;
+    gap: 16px;
+    align-items: end;
+    flex-wrap: wrap;
+    .bp4-form-group {
+      margin: 0;
+    }
+  }
+  @media (max-width: 500px) {
+    .simplefin-status {
+      grid-template-columns: 1fr;
+    }
+  }
+}

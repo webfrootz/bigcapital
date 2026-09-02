@@ -36,6 +36,8 @@ export class Account extends TenantBaseModel {
   public amount!: number;
   public plaidItemId!: string;
   public plaidAccountId!: string | null;
+  public simplefinAccountKey!: string | null;
+  public simplefinPaused!: boolean;
   public isFeedsActive!: boolean;
   public isSyncingOwner!: boolean;
   public plaidItem!: PlaidItem;

@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { BankingSimplefinModule } from '../BankingSimplefin/BankingSimplefin.module';
 import { BankAccountsApplication } from './BankAccountsApplication.service';
 import { DisconnectBankAccountService } from './commands/DisconnectBankAccount.service';
 import { RefreshBankAccountService } from './commands/RefreshBankAccount.service';
@@ -20,6 +21,7 @@ import { MutateBaseCurrencyAccounts } from '../Accounts/MutateBaseCurrencyAccoun
 
 @Module({
   imports: [
+    BankingSimplefinModule,
     BankingPlaidModule,
     PlaidModule,
     BankRulesModule,

@@ -85,6 +85,7 @@ export class AccountTransformer extends Transformer {
    * @returns {boolean}
    */
   protected isFeedsPaused = (account: Account): boolean => {
+    if (account.simplefinAccountKey) return !!account.simplefinPaused;
     return account.plaidItem?.isPaused || false;
   };
 
