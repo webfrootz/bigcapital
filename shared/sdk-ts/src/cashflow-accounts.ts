@@ -68,7 +68,7 @@ export type BankingTransactionsListResponse = OpResponseBody<
 /** Query params for GET /api/banking/uncategorized/accounts/{accountId}. */
 export type GetUncategorizedTransactionsQuery = OpQueryParams<
   OpForPath<typeof BANKING_ACCOUNTS_ROUTES.UNCATEGORIZED_BY_ACCOUNT, 'get'>
->;
+> & { dateSortOrder?: 'asc' | 'desc' };
 
 /** Body for POST /api/banking/transactions. */
 export type CreateBankingTransactionBody = OpRequestBody<

@@ -12,6 +12,7 @@ import React from 'react';
 import intl from 'react-intl-universal';
 import styles from './AccountTransactionsUncategorizedTable.module.scss';
 import type { DataTableColumn } from '@/components/Datatable/types';
+import type { Row } from 'react-table';
 import type { UncategorizedTransactionResponse } from '@bigcapital/sdk-ts';
 import { Box, Icon } from '@/components';
 import {
@@ -30,6 +31,7 @@ export type UncategorizedTransactionRow = UncategorizedTransactionResponse & {
   assignedCategoryFormatted?: string;
   assignedAccountName?: string;
   formattedDate?: string;
+  date?: string;
   formattedDepositAmount?: string;
   formattedWithdrawalAmount?: string;
   referenceNo?: string;
@@ -106,6 +108,12 @@ export function useAccountUncategorizedTransactionsColumns(): DataTableColumn<Un
         id: 'date',
         Header: intl.get('date'),
         accessor: 'formattedDate',
+        // Keep the localized display, but sort on the underlying ISO date.
+        sortType: (
+          a: Row<UncategorizedTransactionRow>,
+          b: Row<UncategorizedTransactionRow>,
+        ) =>
+          (a.original.date || '').localeCompare(b.original.date || ''),
         width: 40,
         clickable: true,
         textOverview: true,
