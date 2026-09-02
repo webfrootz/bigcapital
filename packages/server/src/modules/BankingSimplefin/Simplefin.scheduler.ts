@@ -3,6 +3,7 @@ import { Cron } from '@nestjs/schedule';
 import { ClsService } from 'nestjs-cls';
 import { TenantModel } from '../System/models/TenantModel';
 import { SystemUser } from '../System/models/SystemUser';
+import { UserTenant } from '../System/models/UserTenant.model';
 import { SimplefinService } from './Simplefin.service';
 import { SimplefinError } from './SimplefinClient';
 
@@ -15,6 +16,7 @@ export class SimplefinScheduler {
     private readonly service: SimplefinService,
     @Inject(TenantModel.name) private readonly tenants: typeof TenantModel,
     @Inject(SystemUser.name) private readonly users: typeof SystemUser,
+    @Inject(UserTenant.name) private readonly memberships: typeof UserTenant,
   ) {}
 
   @Cron('17 * * * *')
@@ -32,8 +34,15 @@ export class SimplefinScheduler {
         try {
           const user = await this.users
             .query()
-            .findOne({ tenantId: tenant.id })
-            .modify('active');
+            .whereIn(
+              'id',
+              this.memberships
+                .query()
+                .select('userId')
+                .where({ tenantId: tenant.id }),
+            )
+            .modify('active')
+            .first();
           if (!user) continue;
           await this.cls.run(async () => {
             this.cls.set('organizationId', tenant.organizationId);

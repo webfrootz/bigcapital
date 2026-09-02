@@ -31,3 +31,23 @@ deletion. Only active organizations are scheduled, each in its own tenancy conte
 Validation seams: HTTP protocol and credential handling; real-database importing,
 retry/concurrency behavior and account mapping; authenticated API tenant isolation;
 rendered Banking connection and management flows. Baseline: v0.25.36.
+
+## Building and upgrading this fork
+
+Use Node 18 and pnpm 9, matching v0.25.36. `docker/simplefin/package-release.sh`
+builds an archive containing the server, frontend, and Docker overlay recipes.
+The runtime dependency set stays pinned to the upstream release; rebuild the
+original Dockerfiles if dependency manifests change. Keep the database backup,
+previous images, compose configuration, and encryption key for rollback.
+
+Before starting the updated server, run `node dist/cli.js tenants:migrate:latest`
+from `/app/packages/server` in the new image. The migration adds SimpleFIN tables
+and widens inbox amount precision to match account balances. The rollback retains
+that wider precision to avoid rounding any imported values. Configure the
+`SIMPLEFIN_ENCRYPTION_KEY` environment variable on the server service.
+
+SimpleFIN supports ISO currency bank and credit-card feeds here. Custom currencies
+are rejected. Historical availability is limited by the provider; initial mapping
+allows a date within the last 30 days. A real setup token must be entered by the
+account owner in Banking. Protocol tests use simulated provider responses and
+local financial fixtures; they cannot establish a user's institution coverage.

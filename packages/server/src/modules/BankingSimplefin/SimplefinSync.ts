@@ -4,7 +4,6 @@ import {
   SimplefinAccount,
   SimplefinClient,
   SimplefinError,
-  SimplefinErrorCode,
   simplefinAccountKey,
   SIMPLEFIN_MESSAGES,
 } from './SimplefinClient';
@@ -13,12 +12,41 @@ import { UncategorizedBankTransactionDto } from '../BankingCategorize/dtos/Creat
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
-const C = 'simplefin_connections';
-const A = 'simplefin_accounts';
+const CONNECTIONS_TABLE = 'simplefin_connections';
+const ACCOUNTS_TABLE = 'simplefin_accounts';
+interface ConnectionRow {
+  id: number;
+  encryptedAccessUrl: string | null;
+  paused: boolean;
+  errorCode: keyof typeof SIMPLEFIN_MESSAGES | null;
+  lastAttemptAt: Date | null;
+  lastSuccessAt: Date | null;
+  nextSyncAt: Date | null;
+  leaseId: string | null;
+  leaseUntil: Date | null;
+}
+interface MappedAccountRow {
+  externalKey: string;
+  name: string;
+  currencyCode: string;
+  accountId: number | null;
+  available: boolean;
+  snapshot: string | null;
+  snapshotAt: Date | null;
+  snapshotFrom: Date | null;
+  importFrom: Date | null;
+  lastSyncedAt: Date | null;
+}
 type ImportTransaction = (
   dto: UncategorizedBankTransactionDto,
   trx: Knex.Transaction,
 ) => Promise<unknown>;
+
+function initialImportStart(now: Date) {
+  return new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 30),
+  );
+}
 
 /** The same tenant-bound engine serves HTTP commands and scheduled work. */
 export class SimplefinSync {
@@ -36,8 +64,10 @@ export class SimplefinSync {
   ) {}
 
   async status() {
-    const row = await this.db(C).where({ id: 1 }).first();
-    const accounts = await this.db(A).select(
+    const row = await this.db<ConnectionRow>(CONNECTIONS_TABLE)
+      .where({ id: 1 })
+      .first();
+    const accounts = await this.db<MappedAccountRow>(ACCOUNTS_TABLE).select(
       'externalKey',
       'name',
       'currencyCode',
@@ -78,7 +108,7 @@ export class SimplefinSync {
     };
   }
 
-  private assertIdle(row: any, now: Date) {
+  private assertIdle(row: ConnectionRow, now: Date) {
     if (row.leaseUntil && new Date(row.leaseUntil) > now)
       throw new SimplefinError('busy');
   }
@@ -86,7 +116,10 @@ export class SimplefinSync {
   private async reserve(connecting: boolean, scheduled = false) {
     const now = this.clock();
     return this.db.transaction(async (trx) => {
-      const row = await trx(C).where({ id: 1 }).forUpdate().first();
+      const row = await trx<ConnectionRow>(CONNECTIONS_TABLE)
+        .where({ id: 1 })
+        .forUpdate()
+        .first();
       this.assertIdle(row, now);
       if (!connecting) {
         if (!row.encryptedAccessUrl) throw new SimplefinError('not_connected');
@@ -101,7 +134,7 @@ export class SimplefinSync {
       if (scheduled && row.nextSyncAt && new Date(row.nextSyncAt) > now)
         return null;
       const leaseId = randomUUID();
-      await trx(C)
+      await trx<ConnectionRow>(CONNECTIONS_TABLE)
         .where({ id: 1 })
         .update({
           leaseId,
@@ -118,7 +151,7 @@ export class SimplefinSync {
       error instanceof SimplefinError
         ? error
         : new SimplefinError('sync_failed');
-    await this.db(C)
+    await this.db<ConnectionRow>(CONNECTIONS_TABLE)
       .where({ id: 1, leaseId })
       .update({ errorCode: safe.code, leaseId: null, leaseUntil: null });
     throw safe;
@@ -127,11 +160,12 @@ export class SimplefinSync {
   async connect(token: string) {
     if (!this.credentials.configured)
       throw new SimplefinError('not_configured');
+    this.api.validateToken(token);
     const lease = await this.reserve(true);
     try {
       const access = await this.api.claim(token);
       // Save immediately: claiming is one-time, while fetching may fail transiently.
-      const changed = await this.db(C)
+      const changed = await this.db<ConnectionRow>(CONNECTIONS_TABLE)
         .where({ id: 1, leaseId: lease.leaseId })
         .update({
           encryptedAccessUrl: this.credentials.encrypt(
@@ -145,16 +179,19 @@ export class SimplefinSync {
       const now = this.clock();
       const data = await this.api.accounts(
         access,
-        new Date(now.getTime() - 30 * DAY),
+        initialImportStart(now),
         now,
       );
       // Reconnection updates the account selection. Import remains an explicit sync.
       await this.db.transaction(async (trx) => {
-        const row = await trx(C).where({ id: 1 }).forUpdate().first();
+        const row = await trx<ConnectionRow>(CONNECTIONS_TABLE)
+          .where({ id: 1 })
+          .forUpdate()
+          .first();
         if (row.leaseId !== lease.leaseId || !row.encryptedAccessUrl)
           throw new SimplefinError('not_connected');
-        await this.discover(trx, data.accounts, now);
-        await trx(C)
+        await this.discover(trx, data.accounts, initialImportStart(now), now);
+        await trx<ConnectionRow>(CONNECTIONS_TABLE)
           .where({ id: 1 })
           .update({ leaseId: null, leaseUntil: null, errorCode: null });
       });
@@ -167,9 +204,14 @@ export class SimplefinSync {
   private async discover(
     trx: Knex.Transaction,
     accounts: SimplefinAccount[],
+    from: Date,
     now: Date,
   ) {
-    await trx(A).update({ available: false, snapshot: null, snapshotAt: null });
+    await trx<MappedAccountRow>(ACCOUNTS_TABLE).update({
+      available: false,
+      snapshot: null,
+      snapshotAt: null,
+    });
     for (const account of accounts) {
       const externalKey = simplefinAccountKey(account);
       const values = {
@@ -178,10 +220,20 @@ export class SimplefinSync {
         available: true,
         snapshot: JSON.stringify(account),
         snapshotAt: now,
+        snapshotFrom: from,
       };
-      const existing = await trx(A).where({ externalKey }).first();
-      if (existing) await trx(A).where({ externalKey }).update(values);
-      else await trx(A).insert({ externalKey, ...values });
+      const existing = await trx<MappedAccountRow>(ACCOUNTS_TABLE)
+        .where({ externalKey })
+        .first();
+      if (existing)
+        await trx<MappedAccountRow>(ACCOUNTS_TABLE)
+          .where({ externalKey })
+          .update(values);
+      else
+        await trx<MappedAccountRow>(ACCOUNTS_TABLE).insert({
+          externalKey,
+          ...values,
+        });
     }
   }
 
@@ -191,23 +243,24 @@ export class SimplefinSync {
     importFrom?: string,
   ) {
     const now = this.clock();
-    const start = importFrom
-      ? new Date(importFrom)
-      : new Date(now.getTime() - 30 * DAY);
+    const start = importFrom ? new Date(importFrom) : initialImportStart(now);
     if (
       !Number.isFinite(start.getTime()) ||
       start > now ||
-      start.getTime() < now.getTime() - 31 * DAY
+      start < initialImportStart(now)
     ) {
       throw new SimplefinError('mapping');
     }
     return this.db.transaction(async (trx) => {
-      const connection = await trx(C).where({ id: 1 }).forUpdate().first();
+      const connection = await trx<ConnectionRow>(CONNECTIONS_TABLE)
+        .where({ id: 1 })
+        .forUpdate()
+        .first();
       this.assertIdle(connection, now);
       if (!connection.encryptedAccessUrl)
         throw new SimplefinError('not_connected');
       if (connection.paused) throw new SimplefinError('paused');
-      const source = await trx(A)
+      const source = await trx<MappedAccountRow>(ACCOUNTS_TABLE)
         .where({ externalKey, available: true })
         .first();
       const target = await trx('accounts')
@@ -226,7 +279,7 @@ export class SimplefinSync {
         throw new SimplefinError('mapping');
       }
       if (source.accountId) throw new SimplefinError('already_mapped');
-      await trx(A)
+      await trx<MappedAccountRow>(ACCOUNTS_TABLE)
         .where({ externalKey })
         .update({ accountId, importFrom: start, lastSyncedAt: null });
       await trx('accounts').where({ id: accountId }).update({
@@ -238,10 +291,13 @@ export class SimplefinSync {
       const batch = randomUUID();
       let imported = 0;
       // Reuse the discovery response for the first import, without another API call.
-      if (
+      const usableSnapshot = !!(
         source.snapshot &&
+        source.snapshotFrom &&
+        new Date(source.snapshotFrom) <= start &&
         now.getTime() - new Date(source.snapshotAt).getTime() < DAY
-      ) {
+      );
+      if (usableSnapshot) {
         imported = await this.importAccount(
           trx,
           { ...source, accountId, importFrom: start },
@@ -251,17 +307,17 @@ export class SimplefinSync {
           new Date(source.snapshotAt),
         );
         if (imported && this.recognize) await this.recognize(batch, trx);
-        await trx(C)
+        await trx<ConnectionRow>(CONNECTIONS_TABLE)
           .where({ id: 1 })
           .update({ lastSuccessAt: source.snapshotAt });
       }
-      return { imported };
+      return { imported, ...(usableSnapshot ? {} : { scheduled: true }) };
     });
   }
 
   private async importAccount(
     trx: Knex.Transaction,
-    link: any,
+    link: MappedAccountRow,
     source: SimplefinAccount,
     batch: string,
     start: Date,
@@ -326,7 +382,7 @@ export class SimplefinSync {
     await trx('accounts')
       .where({ id: target.id })
       .update({ bankBalance: Number(source.balance), lastFeedsUpdatedAt: end });
-    await trx(A)
+    await trx<MappedAccountRow>(ACCOUNTS_TABLE)
       .where({ externalKey: link.externalKey })
       .update({ lastSyncedAt: end });
     return imported;
@@ -337,7 +393,10 @@ export class SimplefinSync {
     if (!lease) return { imported: 0, skipped: true };
     try {
       const now = this.clock();
-      const links = await this.db(A).whereNotNull('accountId');
+      const links =
+        await this.db<MappedAccountRow>(ACCOUNTS_TABLE).whereNotNull(
+          'accountId',
+        );
       const from = links.map((link) =>
         link.lastSyncedAt
           ? Math.max(
@@ -349,7 +408,7 @@ export class SimplefinSync {
       const start = new Date(
         Math.max(
           now.getTime() - 89 * DAY,
-          Math.min(now.getTime() - 30 * DAY, ...from),
+          Math.min(initialImportStart(now).getTime(), ...from),
         ),
       );
       const data = await this.api.accounts(
@@ -358,14 +417,17 @@ export class SimplefinSync {
         now,
       );
       return await this.db.transaction(async (trx) => {
-        const connection = await trx(C).where({ id: 1 }).forUpdate().first();
+        const connection = await trx<ConnectionRow>(CONNECTIONS_TABLE)
+          .where({ id: 1 })
+          .forUpdate()
+          .first();
         if (
           connection.leaseId !== lease.leaseId ||
           !connection.encryptedAccessUrl
         )
           throw new SimplefinError('not_connected');
         if (connection.paused) throw new SimplefinError('paused');
-        await this.discover(trx, data.accounts, now);
+        await this.discover(trx, data.accounts, start, now);
         const sources = new Map(
           data.accounts.map((account) => [
             simplefinAccountKey(account),
@@ -405,14 +467,12 @@ export class SimplefinSync {
           );
         }
         if (imported && this.recognize) await this.recognize(batch, trx);
-        await trx(C)
-          .where({ id: 1 })
-          .update({
-            lastSuccessAt: now,
-            errorCode: null,
-            leaseId: null,
-            leaseUntil: null,
-          });
+        await trx<ConnectionRow>(CONNECTIONS_TABLE).where({ id: 1 }).update({
+          lastSuccessAt: now,
+          errorCode: null,
+          leaseId: null,
+          leaseUntil: null,
+        });
         return { imported };
       });
     } catch (error) {
@@ -422,9 +482,14 @@ export class SimplefinSync {
 
   async pause(paused: boolean) {
     await this.db.transaction(async (trx) => {
-      const row = await trx(C).where({ id: 1 }).forUpdate().first();
+      const row = await trx<ConnectionRow>(CONNECTIONS_TABLE)
+        .where({ id: 1 })
+        .forUpdate()
+        .first();
       if (!row.encryptedAccessUrl) throw new SimplefinError('not_connected');
-      await trx(C).where({ id: 1 }).update({ paused });
+      await trx<ConnectionRow>(CONNECTIONS_TABLE)
+        .where({ id: 1 })
+        .update({ paused });
       await trx('accounts')
         .whereNotNull('simplefinAccountKey')
         .update({ simplefinPaused: paused });
@@ -434,26 +499,25 @@ export class SimplefinSync {
 
   async disconnect() {
     await this.db.transaction(async (trx) => {
-      await trx(C).where({ id: 1 }).forUpdate().first();
-      await trx(C)
+      await trx<ConnectionRow>(CONNECTIONS_TABLE)
         .where({ id: 1 })
-        .update({
-          encryptedAccessUrl: null,
-          paused: false,
-          errorCode: null,
-          leaseId: null,
-          leaseUntil: null,
-          nextSyncAt: null,
-        });
-      await trx('accounts')
-        .whereNotNull('simplefinAccountKey')
-        .update({
-          simplefinAccountKey: null,
-          simplefinPaused: false,
-          isFeedsActive: false,
-          isSyncingOwner: false,
-        });
-      await trx(A).update({
+        .forUpdate()
+        .first();
+      await trx<ConnectionRow>(CONNECTIONS_TABLE).where({ id: 1 }).update({
+        encryptedAccessUrl: null,
+        paused: false,
+        errorCode: null,
+        leaseId: null,
+        leaseUntil: null,
+        nextSyncAt: null,
+      });
+      await trx('accounts').whereNotNull('simplefinAccountKey').update({
+        simplefinAccountKey: null,
+        simplefinPaused: false,
+        isFeedsActive: false,
+        isSyncingOwner: false,
+      });
+      await trx<MappedAccountRow>(ACCOUNTS_TABLE).update({
         accountId: null,
         snapshot: null,
         snapshotAt: null,
@@ -474,17 +538,22 @@ export class SimplefinSync {
       return true;
     }
     await this.db.transaction(async (trx) => {
-      await trx(C).where({ id: 1 }).forUpdate().first();
+      const connection = await trx<ConnectionRow>(CONNECTIONS_TABLE)
+        .where({ id: 1 })
+        .forUpdate()
+        .first();
+      if (action === 'resume' && connection.paused)
+        throw new SimplefinError('paused');
       if (action === 'disconnect') {
-        await trx(A).where({ accountId }).update({ accountId: null });
-        await trx('accounts')
-          .where({ id: accountId })
-          .update({
-            simplefinAccountKey: null,
-            simplefinPaused: false,
-            isFeedsActive: false,
-            isSyncingOwner: false,
-          });
+        await trx<MappedAccountRow>(ACCOUNTS_TABLE)
+          .where({ accountId })
+          .update({ accountId: null });
+        await trx('accounts').where({ id: accountId }).update({
+          simplefinAccountKey: null,
+          simplefinPaused: false,
+          isFeedsActive: false,
+          isSyncingOwner: false,
+        });
       } else {
         await trx('accounts')
           .where({ id: accountId })

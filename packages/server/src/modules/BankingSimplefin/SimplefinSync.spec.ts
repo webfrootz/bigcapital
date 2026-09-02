@@ -50,7 +50,7 @@ describeDb(
           password: 'simplefin-test-only',
           database: 'simplefin_test',
         },
-        ...knexSnakeCaseMappers(),
+        ...knexSnakeCaseMappers({ upperCase: true }),
         pool: { min: 0, max: 5 },
       });
       await db.schema.createTable('accounts', (t) => {
@@ -90,12 +90,24 @@ describeDb(
       });
       now = new Date('2026-09-02T12:00:00Z');
       response = { accounts: [account], errors: [] };
-      const api = new SimplefinClient(async (config) => ({
-        data:
-          config.method === 'POST'
-            ? 'https://user:secret@bridge.simplefin.org/simplefin'
-            : response,
-      }));
+      const api = new SimplefinClient(async (config) => {
+        if (config.method === 'POST')
+          return { data: 'https://user:secret@bridge.simplefin.org/simplefin' };
+        const start = Number(
+          new URL(config.url).searchParams.get('start-date'),
+        );
+        return {
+          data: {
+            ...response,
+            accounts: response.accounts.map((account) => ({
+              ...account,
+              transactions: account.transactions.filter(
+                (transaction) => transaction.posted >= start,
+              ),
+            })),
+          },
+        };
+      });
       const emitter = new EventEmitter2();
       const counter =
         new DecrementUncategorizedTransactionOnCategorizeSubscriber(
@@ -328,7 +340,7 @@ describeDb(
         },
       ];
       await db.raw(
-        "CREATE TRIGGER reject_test_transaction BEFORE INSERT ON uncategorized_cashflow_transactions FOR EACH ROW BEGIN IF NEW.description = 'Reject for test' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Test rejection'; END IF; END",
+        "CREATE TRIGGER reject_test_transaction BEFORE INSERT ON UNCATEGORIZED_CASHFLOW_TRANSACTIONS FOR EACH ROW BEGIN IF NEW.DESCRIPTION = 'Reject for test' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Test rejection'; END IF; END",
       );
       now = new Date('2026-09-03T14:00:00Z');
       try {
@@ -373,6 +385,36 @@ describeDb(
           ).amount,
         ),
       ).toBe(1234567.12345);
+    });
+    it('includes the morning of the first date selected during an afternoon connection', async () => {
+      await sync.disconnect();
+      now = new Date('2026-09-03T14:00:00Z');
+      response.accounts = [
+        {
+          ...account,
+          transactions: [
+            {
+              id: 'first-morning',
+              posted: new Date('2026-08-04T01:00:00Z').getTime() / 1000,
+              amount: '-15.00',
+              description: 'First morning',
+            },
+          ],
+        },
+      ];
+      await sync.connect(
+        Buffer.from(
+          'https://bridge.simplefin.org/simplefin/claim/new',
+        ).toString('base64'),
+      );
+      expect(
+        await sync.mapAccount(simplefinAccountKey(account), 1, '2026-08-04'),
+      ).toEqual({ imported: 1 });
+      expect(
+        await db('uncategorized_cashflow_transactions').where({
+          description: 'First morning',
+        }),
+      ).toHaveLength(1);
     });
   },
 );

@@ -19,7 +19,7 @@ export const SIMPLEFIN_MESSAGES = {
   credential_error:
     'The saved SimpleFIN credential could not be read. Check the server encryption key.',
   not_connected: 'Connect SimpleFIN first.',
-  paused: 'Resume SimpleFIN syncing first.',
+  paused: 'Resume SimpleFIN in Bank connections first.',
   busy: 'A SimpleFIN request is already running.',
   cooldown:
     'SimpleFIN can be refreshed once per hour. Check the next allowed sync time.',
@@ -109,11 +109,15 @@ export class SimplefinClient {
     }
   }
 
-  async claim(token: string): Promise<string> {
+  validateToken(token: string): URL {
     const input = token.trim();
     if (input.length > 8192 || !/^[A-Za-z0-9+/]+={0,2}$/.test(input))
       throw new SimplefinError('invalid_token');
-    const url = this.url(Buffer.from(input, 'base64').toString('utf8'), true);
+    return this.url(Buffer.from(input, 'base64').toString('utf8'), true);
+  }
+
+  async claim(token: string): Promise<string> {
+    const url = this.validateToken(token);
     try {
       const response = await this.request({
         method: 'POST',

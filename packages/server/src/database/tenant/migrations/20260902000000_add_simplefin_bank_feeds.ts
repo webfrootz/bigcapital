@@ -31,6 +31,7 @@ exports.up = async function (knex) {
     table.boolean('available').notNullable().defaultTo(true);
     table.specificType('snapshot', 'longtext').nullable();
     table.datetime('snapshot_at').nullable();
+    table.datetime('snapshot_from').nullable();
     table.datetime('import_from').nullable();
     table.datetime('last_synced_at').nullable();
   });

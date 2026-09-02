@@ -1,0 +1,5 @@
+FROM bigcapitalhq/webapp:v0.25.36
+COPY packages/webapp/dist /usr/share/nginx/html
+LABEL org.opencontainers.image.source="https://github.com/webfrootz/bigcapital"
+ARG SOURCE_COMMIT
+LABEL org.opencontainers.image.revision=$SOURCE_COMMIT

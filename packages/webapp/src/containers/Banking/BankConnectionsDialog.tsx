@@ -13,7 +13,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import useApiRequest from '@/hooks/useRequest';
 import { useOpenPlaidConnect } from '@/hooks/utils/useOpenPlaidConnect';
-import { FeatureCan } from '@/components';
+import { useFeatureCan } from '@/hooks/state/feature';
 import { Features } from '@/constants';
 import { cashflowAccountsKeys } from '@/hooks/query/cashflow-accounts/query-keys';
 import { accountsKeys } from '@/hooks/query/accounts/query-keys';
@@ -55,6 +55,7 @@ const dateTime = (value?: string) =>
 export function BankConnectionsDialog({ onClose }: { onClose: () => void }) {
   const api = useApiRequest();
   const organizationId = useAuthOrganizationId();
+  const { featureCan } = useFeatureCan();
   const cache = useQueryClient();
   const { openPlaidAsync, isPlaidLoading } = useOpenPlaidConnect();
   const [provider, setProvider] = useState<'choose' | 'simplefin'>('choose');
@@ -90,7 +91,10 @@ export function BankConnectionsDialog({ onClose }: { onClose: () => void }) {
       setReconnect(false);
       setConfirmDisconnect(false);
       setMessage(
-        success || `${result.data.imported ?? 0} new transactions imported.`,
+        success ||
+          (result.data.scheduled
+            ? 'Account mapped. Its first import will run at the next sync.'
+            : `${result.data.imported ?? 0} new transactions imported.`),
       );
       await Promise.all([
         cache.invalidateQueries({ queryKey }),
@@ -138,20 +142,22 @@ export function BankConnectionsDialog({ onClose }: { onClose: () => void }) {
                   automatically each day.
                 </span>
               </button>
-              <FeatureCan feature={Features.BankSyncing}>
-                <button
-                  type="button"
-                  className="bank-provider-option"
-                  disabled={isPlaidLoading}
-                  onClick={() => {
-                    openPlaidAsync();
-                    onClose();
-                  }}
-                >
-                  <strong>Plaid</strong>
-                  <span>Link a bank or credit card using Plaid.</span>
-                </button>
-              </FeatureCan>
+              <button
+                type="button"
+                className="bank-provider-option"
+                disabled={isPlaidLoading || !featureCan(Features.BankSyncing)}
+                onClick={() => {
+                  openPlaidAsync();
+                  onClose();
+                }}
+              >
+                <strong>Plaid</strong>
+                <span>
+                  {featureCan(Features.BankSyncing)
+                    ? 'Link a bank or credit card using Plaid.'
+                    : 'Plaid is not enabled on this server.'}
+                </span>
+              </button>
             </div>
           </>
         ) : (
