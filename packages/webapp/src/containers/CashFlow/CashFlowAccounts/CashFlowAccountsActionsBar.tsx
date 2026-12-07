@@ -16,15 +16,18 @@ import {
   Can,
   Icon,
   FormattedMessage as T,
-  FeatureCan,
 } from '@/components';
-import { ACCOUNT_TYPE, Features } from '@/constants';
-import { CashflowAction, AbilitySubject } from '@/constants/abilityOption';
+import { ACCOUNT_TYPE } from '@/constants';
+import {
+  CashflowAction,
+  AbilitySubject,
+  AccountAction,
+} from '@/constants/abilityOption';
 import { DialogsName } from '@/constants/dialogs';
 import { withDialogActions } from '@/containers/Dialog/withDialogActions';
 import { AccountDialogAction } from '@/containers/Dialogs/AccountDialog/utils';
 import { useRefreshCashflowAccounts } from '@/hooks/query';
-import { useOpenPlaidConnect } from '@/hooks/utils/useOpenPlaidConnect';
+import { BankConnectionsDialog } from '@/containers/Banking/BankConnectionsDialog';
 import { CreditCard2Icon } from '@/icons/CreditCard2';
 
 interface CashFlowAccountsActionsBarInnerProps
@@ -46,8 +49,7 @@ function CashFlowAccountsActionsBarInner({
 }: CashFlowAccountsActionsBarInnerProps) {
   const { refresh } = useRefreshCashflowAccounts();
 
-  // Opens the Plaid popup.
-  const { openPlaidAsync, isPlaidLoading } = useOpenPlaidConnect();
+  const [connectionsOpen, setConnectionsOpen] = React.useState(false);
 
   // Handle refresh button click.
   const handleRefreshBtnClick = () => {
@@ -76,7 +78,7 @@ function CashFlowAccountsActionsBarInner({
   };
   // Handle connect button click.
   const handleConnectToBank = () => {
-    openPlaidAsync();
+    setConnectionsOpen(true);
   };
 
   return (
@@ -106,16 +108,18 @@ function CashFlowAccountsActionsBarInner({
       </NavbarGroup>
 
       <NavbarGroup align={Alignment.RIGHT}>
-        <FeatureCan feature={Features.BankSyncing}>
+        <Can I={AccountAction.Edit} a={AbilitySubject.Account}>
           <Button
             className={Classes.MINIMAL}
-            text={'Connect Bank/Credit Card'}
+            text={'Bank connections'}
             icon={<CreditCard2Icon />}
             onClick={handleConnectToBank}
-            disabled={isPlaidLoading}
           />
           <NavbarDivider />
-        </FeatureCan>
+        </Can>
+        {connectionsOpen && (
+          <BankConnectionsDialog onClose={() => setConnectionsOpen(false)} />
+        )}
         <Button
           className={Classes.MINIMAL}
           icon={<Icon icon="refresh-16" iconSize={14} />}

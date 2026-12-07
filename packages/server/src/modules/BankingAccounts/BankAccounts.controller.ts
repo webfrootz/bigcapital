@@ -1,4 +1,9 @@
-import { Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { BankFeedAuthorizationGuard } from '../BankingSimplefin/BankFeedAuthorization.guard';
+import { PermissionGuard } from '../Roles/Permission.guard';
+import { RequirePermission } from '../Roles/RequirePermission.decorator';
+import { AccountAction } from '../Accounts/Accounts.types';
+import { AbilitySubject } from '../Roles/Roles.types';
 import { BankAccountsApplication } from './BankAccountsApplication.service';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { BankAccountsQueryDto } from './dtos/BankAccountsQuery.dto';
@@ -27,6 +32,8 @@ export class BankAccountsController {
   }
 
   @Post(':id/disconnect')
+  @UseGuards(BankFeedAuthorizationGuard, PermissionGuard)
+  @RequirePermission(AccountAction.EDIT, AbilitySubject.Account)
   @ApiOperation({
     summary: 'Disconnect the bank connection of the given bank account.',
   })
@@ -43,6 +50,8 @@ export class BankAccountsController {
   }
 
   @Post(':id/refresh')
+  @UseGuards(BankFeedAuthorizationGuard, PermissionGuard)
+  @RequirePermission(AccountAction.EDIT, AbilitySubject.Account)
   @ApiOperation({
     summary: 'Refresh the bank account transactions.',
   })
@@ -59,6 +68,8 @@ export class BankAccountsController {
   }
 
   @Post(':id/pause')
+  @UseGuards(BankFeedAuthorizationGuard, PermissionGuard)
+  @RequirePermission(AccountAction.EDIT, AbilitySubject.Account)
   @ApiOperation({
     summary: 'Pause transactions syncing of the given bank account.',
   })
@@ -75,6 +86,8 @@ export class BankAccountsController {
   }
 
   @Post(':id/resume')
+  @UseGuards(BankFeedAuthorizationGuard, PermissionGuard)
+  @RequirePermission(AccountAction.EDIT, AbilitySubject.Account)
   @ApiOperation({
     summary: 'Resume transactions syncing of the given bank account.',
   })

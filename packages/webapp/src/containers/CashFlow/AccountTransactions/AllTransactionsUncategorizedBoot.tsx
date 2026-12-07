@@ -12,6 +12,7 @@ export interface AccountUncategorizedTransactionsContextValue {
   uncategorizedTransactions: UncategorizedTransactionResponse[];
   isUncategorizedTransactionFetching: boolean;
   isUncategorizedTransactionsLoading: boolean;
+  setDateSortOrder: (order: 'asc' | 'desc') => void;
 }
 
 interface AccountUncategorizedTransactionsBootRootProps
@@ -35,6 +36,7 @@ function AccountUncategorizedTransactionsBootRoot({
   children,
 }: AccountUncategorizedTransactionsBootRootProps) {
   const { accountId } = useAccountTransactionsContext();
+  const [dateSortOrder, setDateSortOrder] = React.useState<'asc' | 'desc'>('desc');
 
   // Fetches the uncategorized transactions.
   const {
@@ -46,6 +48,7 @@ function AccountUncategorizedTransactionsBootRoot({
     fetchNextPage: fetchNextUncategorizedTransactionsPage,
   } = useAccountUncategorizedTransactionsInfinity(accountId, {
     pageSize: 50,
+    dateSortOrder,
     minDate: uncategorizedTransactionsFilter?.fromDate,
     maxDate: uncategorizedTransactionsFilter?.toDate,
   });
@@ -74,6 +77,7 @@ function AccountUncategorizedTransactionsBootRoot({
     uncategorizedTransactions: uncategorizedTransactions ?? [],
     isUncategorizedTransactionFetching,
     isUncategorizedTransactionsLoading,
+    setDateSortOrder,
   };
 
   return (

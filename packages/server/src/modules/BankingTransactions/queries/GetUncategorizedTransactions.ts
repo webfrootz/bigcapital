@@ -5,6 +5,8 @@ import { UncategorizedTransactionTransformer } from '../../BankingCategorize/com
 import { GetUncategorizedTransactionsQueryDto } from '../dtos/GetUncategorizedTransactionsQuery.dto';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 
+import { initialize } from 'objection';
+
 @Injectable()
 export class GetUncategorizedTransactions {
   /**
@@ -35,8 +37,14 @@ export class GetUncategorizedTransactions {
       pageSize: 20,
       ...query,
     };
+    const model = this.uncategorizedBankTransactionModel();
+    // The joined pagination count needs metadata on the first request.
+    await initialize(model.knex(), [
+      model,
+      model.getRelation('matchedBankTransactions').relatedModelClass,
+    ]);
     const { results, pagination } =
-      await this.uncategorizedBankTransactionModel()
+      await model
         .query()
         .onBuild((q) => {
           q.where('accountId', accountId);
@@ -51,7 +59,9 @@ export class GetUncategorizedTransactions {
           q.withGraphJoined('matchedBankTransactions');
 
           q.whereNull('matchedBankTransactions.id');
-          q.orderBy('date', 'DESC');
+          const dateOrder = _query.dateSortOrder === 'asc' ? 'asc' : 'desc';
+          q.orderBy('uncategorized_cashflow_transactions.date', dateOrder);
+          q.orderBy('uncategorized_cashflow_transactions.id', dateOrder);
 
           if (_query.minDate) {
             q.modify('fromDate', _query.minDate);

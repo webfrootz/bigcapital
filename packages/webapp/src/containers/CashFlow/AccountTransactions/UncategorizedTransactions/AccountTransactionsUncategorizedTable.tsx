@@ -60,7 +60,16 @@ function AccountTransactionsDataTable({
     uncategorizedTransactions,
     isUncategorizedTransactionsLoading,
     isUncategorizedTransactionFetching,
+    setDateSortOrder,
   } = useAccountUncategorizedTransactionsContext();
+
+  const handleSortChange = React.useCallback(
+    ({ sortBy }: { sortBy: Array<{ id: string; desc: boolean }> }) => {
+      const dateSort = sortBy.find((sort) => sort.id === 'date');
+      setDateSortOrder(dateSort && !dateSort.desc ? 'asc' : 'desc');
+    },
+    [setDateSortOrder],
+  );
 
   const { mutateAsync: excludeTransaction } =
     useExcludeUncategorizedTransaction();
@@ -122,6 +131,8 @@ function AccountTransactionsDataTable({
   return (
     <BankAccountDataTable
       noInitialFetch={true}
+      onFetchData={handleSortChange}
+      autoResetSortBy={false}
       columns={columns}
       data={uncategorizedTransactions || []}
       sticky={true}

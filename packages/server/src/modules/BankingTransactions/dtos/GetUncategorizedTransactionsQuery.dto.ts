@@ -1,8 +1,13 @@
-import { IsOptional } from 'class-validator';
+import { IsIn, IsOptional } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class GetUncategorizedTransactionsQueryDto {
+  @IsOptional()
+  @IsIn(['asc', 'desc'])
+  @ApiProperty({ required: false, enum: ['asc', 'desc'], default: 'desc' })
+  dateSortOrder?: 'asc' | 'desc';
+
   @IsOptional()
   @Type(() => Number)
   @ApiProperty({
